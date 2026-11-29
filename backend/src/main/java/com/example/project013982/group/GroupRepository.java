@@ -82,11 +82,15 @@ public class GroupRepository {
 
     /** Called inside the deletion transaction; prevents concurrent writes to this group. */
     public Optional<DiaryGroup> findByIdAndMemberIdForUpdate(Long groupId, Long userId) {
-        return jdbcTemplate.query(
-                "SELECT " + GROUP_COLUMNS + " FROM diary_groups g "
-                        + "INNER JOIN diary_group_members gm ON gm.group_id = g.id "
-                        + "WHERE g.id = ? AND gm.user_id = ? FOR UPDATE",
-                GROUP_ROW_MAPPER, groupId, userId).stream().findFirst();
+        // Do not lock a membership before diaries: photo mutations lock diary -> membership.
+        Optional<DiaryGroup> group = jdbcTemplate.query(
+                "SELECT " + GROUP_COLUMNS + " FROM diary_groups g WHERE g.id = ? FOR UPDATE",
+                GROUP_ROW_MAPPER, groupId).stream().findFirst();
+        if (group.isEmpty()) return Optional.empty();
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM diary_group_members WHERE group_id = ? AND user_id = ?",
+                Long.class, groupId, userId);
+        return count != null && count > 0 ? group : Optional.empty();
     }
 
     public void deleteDiaries(Long groupId) {
