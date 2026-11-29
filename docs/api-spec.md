@@ -13,7 +13,7 @@ Java 21 / Spring Boot / JDBC / MySQL을 사용한다. 인증은 서버의 HTTP �
 실패는 `success: false`, `data: null`, 사용자에게 표시할 `message`를 반환한다.
 `frontend/js/api.js`는 성공 시 `data`를 반환한다. `data`가 null이면 전체 응답을 반환한다.
 실패 시 `error.message`, `error.status`를 가진 오류를 던진다. 401은 공통 메뉴에 인증 필요 이벤트를 알린다.
-POST·PUT 본문은 `Content-Type: application/json`이다. 조회 응답은 브라우저에 캐시하지 않는다.
+사진 업로드를 제외한 POST·PUT 본문은 `Content-Type: application/json`이다. 조회 응답은 브라우저에 캐시하지 않는다.
 
 ## 회원·인증
 
@@ -92,3 +92,45 @@ Diary: `id`, `groupId`, `authorId`, `authorNickname`, `title`, `content`, `creat
 비로그인 상태로 보호 화면에 접근하면 로그인 화면으로 이동한다.
 
 예상하지 못한 서버 오류는 500과 일반 오류 메시지로 응답한다. 오류 응답에 비밀번호·DB 접속 정보를 노출하지 않는다.
+
+## 좋아요·댓글·사진 (2026-11-29 통합)
+
+아래 `D`는 `/api/groups/{groupId}/diaries/{diaryId}`다. 모든 요청은 현재 멤버와 일기 소속을 검사한다.
+미로그인 401, 비멤버·없는 일기·소속 불일치 404, 타인 변경 403이다.
+
+| 메서드 | 경로 | 본문 | 성공 data |
+| --- | --- | --- | --- |
+| GET | `D/likes` | 없음 | 200, `{diaryId, likeCount, likedByMe}` |
+| PUT | `D/likes/me` | 없음 | 200, 같은 상태 객체 |
+| DELETE | `D/likes/me` | 없음 | 200, 같은 상태 객체 |
+| GET | `D/comments` | 없음 | 200, Comment 배열 |
+| POST | `D/comments` | `{content}` | 201, Comment |
+| PUT | `D/comments/{commentId}` | `{content}` | 200, Comment |
+| DELETE | `D/comments/{commentId}` | 없음 | 200, null |
+| GET | `D/photo` | 없음 | 200, Photo 또는 null |
+| PUT | `D/photo` | multipart의 `file` | 200, Photo |
+| GET | `D/photo/content` | 없음 | 200, 이미지 바이너리 |
+| DELETE | `D/photo` | 없음 | 200, null |
+
+- 좋아요 등록·취소 재요청은 성공하며, 같은 사용자와 일기에 하나만 저장한다.
+- Comment: `id`, `diaryId`, `authorId`, `authorNickname`, `content`, `createdAt`, `updatedAt`, `canEdit`, `canDelete`.
+  오래된 순으로 조회한다. 본문은 양끝 공백 제거 후 Unicode 코드 포인트 기준 1~1000자다.
+  현재 멤버이면서 작성자인 사람만 댓글을 수정·삭제한다. 방장도 타인의 댓글을 변경할 수 없다.
+- Photo: `id`, `diaryId`, `contentType`, `sizeBytes`, `createdAt`, `updatedAt`, `contentPath`.
+  일기당 1장, 실제 JPEG/PNG, 최대 5 MiB(5,242,880바이트), 최대 20,000,000픽셀이다.
+  사진 변경은 현재 멤버이면서 일기 작성자만 가능하다. 빈 파일 400, 형식 오류 415, 용량 초과 413이다.
+- `contentPath`는 인증을 거치는 API 경로다. 사진이 없으면 metadata는 null, 바이너리는 404다.
+  바이너리는 ApiResponse JSON이 아니며 `no-store`, `nosniff` 헤더를 적용한다. 실제 저장 경로는 공개하지 않는다.
+- 업로드는 `api.upload(path, formData)`, 사진 읽기는 `api.getBlob(path)`를 사용한다.
+  multipart Content-Type은 브라우저가 경계값과 함께 설정하도록 직접 지정하지 않는다.
+
+## 삭제와 실패 복구
+
+일기 삭제는 작성자만, 일기장 전체 삭제는 방장만 가능하다. 삭제한 일기의 좋아요·댓글·사진 메타데이터는
+DB CASCADE로 정리한다. 실제 사진 파일은 삭제 트랜잭션 안에서 대상을 잠그고 수집한 뒤 **DB commit 후** 정리한다.
+DB 실패·롤백 때는 사진을 유지한다. 파일 정리 실패는 비공개 저장 폴더의 `.cleanup-pending`에 기록하고 앱 재시작 시 재시도한다.
+DB와 파일시스템을 하나의 원자적 트랜잭션으로 묶는 구조는 아니며, commit 직후 프로세스가 강제 종료되는 구간의
+복구를 보장하는 영속 outbox는 후속 개선 대상이다.
+
+방 나가기는 참여 정보만 제거한다. 기존 일기·댓글·좋아요·사진은 남은 멤버에게 유지하고 탈퇴자는 접근하지 못한다.
+일기 저장 후 사진만 실패하면 생성된 일기 ID를 유지하고 사진만 재시도한다. 일기를 중복 생성하지 않는다.
