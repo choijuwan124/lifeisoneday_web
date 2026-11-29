@@ -1,5 +1,6 @@
 package com.example.project013982.group;
 
+import com.example.project013982.photo.PhotoService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,9 +12,11 @@ public class GroupService {
     private static final int MAX_DESCRIPTION_LENGTH = 500;
 
     private final GroupRepository groupRepository;
+    private final PhotoService photoService;
 
-    public GroupService(GroupRepository groupRepository) {
+    public GroupService(GroupRepository groupRepository, PhotoService photoService) {
         this.groupRepository = groupRepository;
+        this.photoService = photoService;
     }
 
     @Transactional
@@ -57,11 +60,13 @@ public class GroupService {
         DiaryGroup group = groupRepository.findByIdAndMemberIdForUpdate(groupId, userId)
                 .orElseThrow(GroupNotAccessibleException::new);
         if (!group.ownerId().equals(userId)) throw new GroupOwnerRequiredException();
+        List<String> keys = photoService.storageKeysForGroupDeletion(groupId);
         // Both deletes roll back together if either fails. User accounts are retained.
         groupRepository.deleteDiaries(groupId);
         if (groupRepository.deleteOwnedGroup(groupId, userId) != 1) {
             throw new GroupNotAccessibleException();
         }
+        photoService.scheduleDeletionCleanup(keys);
     }
 
     public static final class GroupOwnerRequiredException extends RuntimeException {
