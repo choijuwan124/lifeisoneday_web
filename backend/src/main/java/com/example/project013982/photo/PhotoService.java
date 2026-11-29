@@ -2,6 +2,7 @@ package com.example.project013982.photo;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
@@ -60,13 +61,13 @@ public class PhotoService {
     }
 
     /** Capture these keys inside the caller's diary/group deletion transaction, before cascading SQL. */
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public List<String> storageKeysForDiaryDeletion(Long diaryId) {
         return cleanup.storageKeysForDiary(diaryId);
     }
 
     /** Capture keys before the caller deletes all diaries in a group. */
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public List<String> storageKeysForGroupDeletion(Long groupId) {
         return cleanup.storageKeysForGroup(groupId);
     }
@@ -74,6 +75,22 @@ public class PhotoService {
     /** Invoke after the caller's deletion transaction has committed. */
     public void cleanupAfterDeletionCommit(List<String> storageKeys) {
         cleanup.deleteAfterCommit(storageKeys);
+    }
+
+    /** Schedule while the deletion transaction is active. Rollback never removes the files. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void scheduleDeletionCleanup(List<String> storageKeys) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("Photo deletion cleanup requires an active transaction");
+        }
+        List<String> captured = List.copyOf(storageKeys);
+        if (captured.isEmpty()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                cleanupAfterDeletionCommit(captured);
+            }
+        });
     }
 
     private void authorize(Long userId, Long groupId, Long diaryId, boolean authorRequired) {
