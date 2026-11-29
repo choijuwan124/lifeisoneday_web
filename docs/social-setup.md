@@ -1,7 +1,10 @@
 # 추가 기능 공통 준비 — 팀원 시작 안내
 
 주완의 공통 준비 #18과 실습 #24에 대한 안내다.
-좋아요·댓글·사진 기능 API와 실제 화면은 아직 각 조원이 개발해야 한다.
+초기 준비 당시의 개발 절차를 남긴 문서다. 현재 좋아요 #27, 댓글 #28, 사진 #31,
+민제 화면 통합 #32가 병합됐고, #23에서 삭제 연동과 전체 검증을 마쳤다.
+새 팀원은 기능을 다시 만들지 말고 최신 main과 SQL 6개를 적용해 실행한다.
+현재 결과는 [최종 검증](verification.md), 발표는 [7분 안내](presentation-guide.md)를 참고한다.
 
 ## 시작 순서
 
@@ -17,7 +20,7 @@
 | 현준 | [#19](https://github.com/choijuwan124/lifeisoneday_web/issues/19) | 좋아요 API, like.js·CSS |
 | 용준 | [#20](https://github.com/choijuwan124/lifeisoneday_web/issues/20) | 댓글 API, comment.js·CSS |
 | 림정 | [#21](https://github.com/choijuwan124/lifeisoneday_web/issues/21) | 사진 API, photo.js·CSS, 파일 정리 기능 |
-| 민재 | [#22](https://github.com/choijuwan124/lifeisoneday_web/issues/22) | 화면 틀 준비 후 세 기능 병합 시 연결 |
+| 민제 | [#22](https://github.com/choijuwan124/lifeisoneday_web/issues/22) | 화면 틀 준비 후 세 기능 병합 시 연결 |
 | 주완 | [#23](https://github.com/choijuwan124/lifeisoneday_web/issues/23) | 최종 통합·삭제 연동·발표 준비 |
 
 ## DB 적용
@@ -44,8 +47,8 @@ IF NOT EXISTS는 기존 테이블을 수정하지 않는다. 데이터나 테이
 - `.local/`은 Git 제외 경로다. 실제 사진을 frontend 또는 static 아래에 저장하지 않는다.
 - `api.upload(path, formData)`는 PUT multipart 요청이며 세션 쿠키를 포함한다.
 - `api.getBlob(path)`는 권한 검사를 거치는 이미지 API의 바이너리를 받는다.
-- 파일 형식·픽셀·작성자 권한 검사와 실제 저장·교체는 림정이 구현한다.
-- 일기 삭제 시 사진 파일 정리는 DB CASCADE만으로 해결되지 않으며 최종 통합 #23에서 확인한다.
+- 파일 형식·픽셀·작성자 권한 검사와 실제 저장·교체는 림정의 사진 기능에 구현되어 있다.
+- 일기·일기장 삭제 시 사진 파일은 DB commit 후 정리한다. rollback 시 유지하며 실패 키는 앱 시작 시 재시도한다.
 
 ## 자동 검사
 
@@ -53,7 +56,7 @@ Mac / Git Bash:
 
 ```bash
 ./backend/gradlew -p backend build
-node --test frontend/tests/auth.test.mjs frontend/tests/diary.test.mjs frontend/tests/api-upload.test.mjs
+node --test frontend/tests/*.test.mjs
 ```
 
 Windows PowerShell에서는 Gradle 명령을 `.\backend\gradlew.bat -p backend build`로 바꾼다.
