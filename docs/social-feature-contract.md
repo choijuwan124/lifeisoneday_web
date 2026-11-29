@@ -6,7 +6,7 @@
 ## 작업 순서와 파일 소유
 
 주완 공통 준비 #18 → 현준 #19 / 용준 #20 / 림정 #21 동시 개발
-→ 민재 화면 통합 #22 → 주완 최종 검사 #23.
+→ 민제 화면 통합 #22 → 주완 최종 검사 #23.
 
 | 이름 | 브랜치 | 작업 위치 |
 | --- | --- | --- |
@@ -14,11 +14,11 @@
 | 현준 | `feat/likes` | Java `like/`, `frontend/like/like.js`, `like.css` |
 | 용준 | `feat/comments` | Java `comment/`, `frontend/comment/comment.js`, `comment.css` |
 | 림정 | `feat/photos` | Java `photo/`, `frontend/photo/photo.js`, `photo.css` |
-| 민재 | `feat/diary-social-ui` | 기존 `frontend/diary/*.html`, `diary.js`, `diary.css` |
+| 민제 | `feat/diary-social-ui` | 기존 `frontend/diary/*.html`, `diary.js`, `diary.css` |
 | 주완 | 최종 통합 브랜치 | 기존 일기·그룹 삭제와 사진 정리 연결, 전체 검증·발표 문서 |
 
 Java 루트는 `backend/src/main/java/com/example/project013982/`다.
-각 작업은 최신 main에서 시작한다. 민재는 화면 틀을 먼저 준비할 수 있지만 실제 연결은 세 기능 병합 후 한다.
+각 작업은 최신 main에서 시작한다. 민제는 화면 틀을 먼저 준비할 수 있지만 실제 연결은 세 기능 병합 후 한다.
 공통 계약 변경이 필요하면 이슈에 변경 이유를 남기고 주완과 합의한 뒤 적용한다.
 파일 하나 작성·수정 → 가능한 검사 → 그 파일만 commit → push → 다음 파일 순서를 지킨다.
 
@@ -88,7 +88,7 @@ Photo: `{id, diaryId, contentType, sizeBytes, createdAt, updatedAt, contentPath}
 - DB 트랜잭션 성공 후 이전 파일을 정리한다. 파일 삭제 실패는 재시도 가능한 정리 대상으로 기록한다.
 - 일기당 UNIQUE 제약을 사용하고 동시 교체 시 일기 행 잠금 등으로 경쟁을 제어한다.
 
-## 민재 — 화면 연결 계약
+## 민제 — 화면 연결 계약
 
 각 기능 JS는 자기 root 내부에 UI를 만들고 기존 HTML을 직접 변경하지 않는다.
 root는 DOM Element이며 ID 문자열이 아니다. CSS는 `.like-widget`, `.comment-widget`, `.photo-widget` 아래로 범위를 제한한다.
@@ -109,11 +109,11 @@ save는 새 파일을 PUT, 명시적 삭제 선택은 DELETE로 처리하며 실
 중복 mount를 방지하고 객체 URL·이벤트는 destroy에서 정리한다.
 
 스크립트 순서: `api.js → app.js → logout.js → like/comment/photo.js → diary.js` (defer).
-현준·용준·림정은 사용 예시를 PR에 남기고, 민재가 실제 HTML·diary.js에 연결한다.
+현준·용준·림정은 사용 예시를 PR에 남기고, 민제가 실제 HTML·diary.js에 연결한다.
 
 ### 일기 저장과 사진 실패
 
-1. 민재: 제목·본문으로 기존 일기 POST/PUT을 실행한다.
+1. 민제: 제목·본문으로 기존 일기 POST/PUT을 실행한다.
 2. 응답의 diaryId로 사진 Editor의 save(diaryId)를 호출한다.
 3. 사진까지 성공하면 상세로 이동한다.
 4. 일기는 저장됐지만 사진이 실패했다면 ‘일기는 저장됨 / 사진 업로드 실패’를 구분해 표시한다.
@@ -131,12 +131,14 @@ SQL 적용 순서: signup → group → diary → like → comment → photo-sch
 새 테이블은 `diary_likes`, `diary_comments`, `diary_photos`다.
 세 테이블의 diary_id FK는 ON DELETE CASCADE로 일기 삭제 시 함께 정리한다.
 기존 GroupService는 일기 → 일기장 순서로 삭제하므로 DB의 자식 행도 정리된다.
-**DB CASCADE는 사진 파일을 삭제하지 않는다.** 다음 작업은 사진 구현 후 주완의 #23에서 연결한다.
+**DB CASCADE는 사진 파일을 삭제하지 않는다.** 2026-11-29 #23에서 삭제 서비스와 commit 이후 파일 정리를 연결했다.
+검증 결과는 [최종 기록](verification.md), 원인·수정은 [삭제 통합 기록](debug/final-integration.md)을 참고한다.
 
-- 림정은 diaryId별 storage_key 수집과 안전한 파일 정리 메서드를 제공한다.
-- 주완은 일기·일기장 삭제 트랜잭션 전에 사진 정리 대상을 수집하고, DB 성공 이후 파일을 정리한다.
+- PhotoService가 파일 키 수집·정리 예약을 제공한다. 호출자 트랜잭션을 필수로 사용한다.
+- DiaryService·GroupService는 삭제 트랜잭션 **안에서** 대상 행을 잠그고 키를 수집한 뒤 DB 삭제를 실행한다.
+- `scheduleDeletionCleanup`이 afterCommit 콜백을 등록해 실제 commit 후에만 파일을 정리한다.
 - DB 실패 시 기존 사진 파일은 유지한다. 파일 정리 실패는 재시도 대상으로 기록한다.
-- #23에서 DB·파일 모두 검증하기 전에는 사진 삭제 연동을 완료로 표시하지 않는다.
+- 실제 MySQL 롤백·탈퇴·동시 업로드와 삭제를 검증했다. 파일 실패 재시도는 Java 실제 임시 파일 검사로 확인했다.
 
 `CREATE TABLE IF NOT EXISTS`는 이미 있는 테이블의 제약을 바꾸지 않는다.
 기존 테이블이 있다면 정의를 확인하고 별도 마이그레이션을 검토한다. 사용자 데이터를 초기화하지 않는다.

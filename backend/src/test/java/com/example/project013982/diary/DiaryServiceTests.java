@@ -1,6 +1,7 @@
 package com.example.project013982.diary;
 
 import com.example.project013982.member.GroupMemberRepository;
+import com.example.project013982.photo.PhotoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -10,17 +11,20 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class DiaryServiceTests {
     private MemoryDiaries diaries;
     private MemoryMembers members;
     private DiaryService service;
+    private PhotoService photos;
 
     @BeforeEach void setUp() {
         diaries = new MemoryDiaries();
         members = new MemoryMembers();
         members.memberIds.addAll(List.of("10:1", "10:2", "20:2"));
-        service = new DiaryService(diaries, members);
+        photos = mock(PhotoService.class);
+        service = new DiaryService(diaries, members, photos);
     }
 
     @Test void createUsesAuthenticatedUserAndReturnsEditableDiary() {
@@ -79,10 +83,34 @@ class DiaryServiceTests {
         assertFalse(list.stream().filter(d -> d.id().equals(theirs.id())).findFirst().orElseThrow().canDelete());
     }
 
+    @Test void deletionCapturesPhotoKeysAndSchedulesCleanupOnlyAfterDeletingTheDiary() {
+        DiaryResponse created = service.create(1L, 10L, new CreateDiaryRequest("사진 일기", "내용"));
+        when(photos.storageKeysForDiaryDeletion(created.id())).thenAnswer(invocation -> {
+            assertEquals(1, diaries.rows.size());
+            return List.of("photo.png");
+        });
+        doAnswer(invocation -> {
+            assertTrue(diaries.rows.isEmpty());
+            return null;
+        }).when(photos).scheduleDeletionCleanup(List.of("photo.png"));
+        service.delete(1L, 10L, created.id());
+        verify(photos).storageKeysForDiaryDeletion(created.id());
+        verify(photos).scheduleDeletionCleanup(List.of("photo.png"));
+    }
+
+    @Test void unauthorizedDeletionNeverCapturesOrSchedulesPhotoCleanup() {
+        DiaryResponse created = service.create(1L, 10L, new CreateDiaryRequest("사진 일기", "내용"));
+        assertThrows(DiaryService.DiaryForbiddenException.class, () -> service.delete(2L, 10L, created.id()));
+        assertThrows(DiaryService.DiaryNotFoundException.class, () -> service.delete(3L, 10L, created.id()));
+        verifyNoInteractions(photos);
+        assertEquals(1, diaries.rows.size());
+    }
+
     private static final class MemoryMembers extends GroupMemberRepository {
         private final List<String> memberIds = new ArrayList<>();
         private MemoryMembers() { super(null); }
         @Override public boolean exists(Long groupId, Long userId) { return memberIds.contains(groupId + ":" + userId); }
+        @Override public boolean existsForUpdate(Long groupId, Long userId) { return exists(groupId, userId); }
     }
 
     private static final class MemoryDiaries extends DiaryRepository {
@@ -97,6 +125,9 @@ class DiaryServiceTests {
         }
         @Override public Optional<Diary> findByIdAndGroupId(Long diaryId, Long groupId) {
             return rows.stream().filter(d -> d.id().equals(diaryId) && d.groupId().equals(groupId)).findFirst();
+        }
+        @Override public Optional<Diary> findByIdAndGroupIdForUpdate(Long diaryId, Long groupId) {
+            return findByIdAndGroupId(diaryId, groupId);
         }
         @Override public Optional<DiaryResponse> findResponseByIdAndGroupId(Long diaryId, Long groupId) {
             return findByIdAndGroupId(diaryId, groupId).map(d -> new DiaryResponse(d.id(), d.groupId(), d.authorId(),

@@ -69,6 +69,12 @@ public class DiaryRepository {
         return jdbc.update("DELETE FROM diaries WHERE id = ? AND group_id = ? AND author_id = ?",
                 diaryId, groupId, authorId);
     }
+    /** Hold the same diary lock as photo mutations until the deletion transaction completes. */
+    public Optional<Diary> findByIdAndGroupIdForUpdate(Long diaryId, Long groupId) {
+        return jdbc.query("SELECT id, group_id, author_id, title, content, created_at, updated_at FROM diaries "
+                + "WHERE id = ? AND group_id = ? FOR UPDATE", DIARY_ROW_MAPPER, diaryId, groupId).stream().findFirst();
+    }
+
     public Optional<Diary> findByIdAndGroupId(Long diaryId, Long groupId) {
         return jdbc.query("SELECT id, group_id, author_id, title, content, created_at, updated_at FROM diaries "
                 + "WHERE id = ? AND group_id = ?", DIARY_ROW_MAPPER, diaryId, groupId).stream().findFirst();

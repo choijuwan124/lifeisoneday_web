@@ -1,7 +1,7 @@
 # 로컬 실행과 통합 확인
 
 백엔드는 Java 21, 프런트는 HTML/CSS/JavaScript, DB는 MySQL을 사용한다.
-프로젝트 루트에서 명령어를 실행한다. 회원가입부터 일기·멤버 관리·일기장 삭제까지 같은 실행 방법을 사용한다.
+프로젝트 루트에서 명령어를 실행한다. 회원가입부터 일기·멤버 관리·좋아요·댓글·사진·일기장 삭제까지 같은 실행 방법을 사용한다.
 
 ## 주완 Mac에 설정된 개발 DB
 
@@ -56,14 +56,14 @@ python3 -m http.server 5500 --bind 127.0.0.1 --directory frontend
 2. `application-local.properties.example`을 같은 폴더의 `application-local.properties`로 복사한다.
 3. 본인 MySQL 주소·포트·계정·비밀번호를 로컬 파일에 입력한다. 주완의 3307 설정을 그대로 복사하지 않는다.
 4. MySQL Workbench에서 `lifeisoneday` 데이터베이스를 만들고 선택한다.
-5. `signup-schema.sql` → `group-schema.sql` → `diary-schema.sql` 순서로 적용한다.
+5. `signup-schema.sql` → `group-schema.sql` → `diary-schema.sql` → `like-schema.sql` → `comment-schema.sql` → `photo-schema.sql` 순서로 적용한다.
 
 ```sql
 CREATE DATABASE IF NOT EXISTS lifeisoneday CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE lifeisoneday;
 ```
 
-위 DB를 선택한 상태에서 `backend/src/main/resources/`의 SQL 파일 세 개를 실행한다.
+위 DB를 선택한 상태에서 `backend/src/main/resources/`의 SQL 파일 여섯 개를 실행한다.
 기존 테이블이 있다면 먼저 컬럼과 제약이 일치하는지 확인한다. 기존 데이터를 삭제하지 않는다.
 
 Windows PowerShell의 백엔드 실행 명령어:
@@ -82,19 +82,39 @@ Mac 또는 Git Bash:
 
 ```bash
 ./backend/gradlew -p backend build
-node --test frontend/tests/auth.test.mjs frontend/tests/diary.test.mjs
+node --test frontend/tests/*.test.mjs
 ```
 
 PowerShell:
 
 ```powershell
 .\backend\gradlew.bat -p backend build
-node --test frontend/tests/auth.test.mjs frontend/tests/diary.test.mjs
+node --test frontend/tests/*.test.mjs
 ```
 
-Node.js 20 이상이 필요하다. Java 테스트는 DB 대역을 사용한 인증·세션·일기·일기장 삭제 권한 검사이며,
+Node.js 22 이상이 필요하다. Java 테스트는 DB 대역을 사용한 인증·세션·일기·일기장 삭제 권한 검사이며,
 Node 테스트는 프런트 응답 처리 회귀 검사다. 이 테스트들이 실제 MySQL 연결을 확인하는 것은 아니다.
 실제 MySQL·브라우저 통합 검사는 아래 흐름으로 별도 확인한다.
+
+### 실제 Chrome 화면 검사
+
+Node.js 22 이상과 Chrome/Chromium이 필요하다. 기본 경로가 아니라면 `CHROME_BIN`을 지정한다.
+
+```bash
+node --test scripts/test-diary-social-browser.mjs scripts/test-comments-browser.mjs
+```
+
+이 두 스크립트는 실제 Chrome을 사용하지만 API는 대역이다. 실제 MySQL 검증과 구분한다.
+실제 DB를 사용하는 HTTP 검사는 [최종 검증 기록](verification.md)의 격리 환경 규칙을 따른다.
+
+## 사진 저장 폴더
+
+`DIARY_UPLOAD_DIR` 환경 변수 또는 로컬 속성 `app.upload.directory`로 비공개 저장 폴더를 설정한다.
+기본값은 백엔드 작업 폴더 기준 `../.local/uploads`다. Windows 속성 파일은
+`app.upload.directory=C:/Users/본인/lifeisoneday_web/.local/uploads`처럼 `/`를 사용한다.
+실제 사진과 `.cleanup-pending` 재시도 목록은 Git에 올리지 않는다. frontend/static 폴더에 저장하지 않는다.
+사진은 1장, JPG/PNG, 최대 5 MiB이며 조회도 로그인·현재 멤버 권한이 필요하다.
+파일 삭제 실패 항목은 앱 재시작 시 재시도한다. 임의로 재시도 목록을 지우지 않는다.
 
 ## 계정 두 개로 전체 흐름 확인
 
@@ -106,10 +126,11 @@ Node 테스트는 프런트 응답 처리 회귀 검사다. 이 테스트들이 
 6. B의 목록에 해당 일기장이 나타나고 멤버 목록을 조회할 수 있는지 확인한다.
 7. B가 일기를 작성하고 A도 조회할 수 있는지 확인한다. A는 B의 글 수정·삭제를 할 수 없어야 한다.
 8. B가 자신의 글을 수정하고 새로고침 후 수정 내용이 유지되는지 확인한다. 다른 테스트 글은 삭제도 확인한다.
-9. A(방장)는 나갈 수 없고, B는 나간 뒤 일기와 일기장 접근이 차단되는지 확인한다. B의 기존 글은 A에게 남아 있어야 한다.
-10. 아무 화면에서 로그아웃하고, 일기장 주소로 바로 들어가도 로그인 화면으로 이동하는지 확인한다.
-11. 재로그인 후 A의 일기장이 유지되는지 확인한다.
-12. 삭제해도 되는 테스트 일기장만 골라 방장 삭제를 취소해 본 뒤 실제 삭제한다. 다른 일기장과 계정은 남아 있어야 한다.
+9. 사진 첨부·교체·삭제, 좋아요 등록·취소, 댓글 작성·수정·삭제를 확인한다. 새로고침 후에도 유지되어야 한다.
+10. A(방장)는 나갈 수 없고, B는 나간 뒤 일기와 일기장 접근이 차단되는지 확인한다. B의 기존 글은 A에게 남아 있어야 한다.
+11. 아무 화면에서 로그아웃하고, 일기장 주소로 바로 들어가도 로그인 화면으로 이동하는지 확인한다.
+12. 재로그인 후 A의 일기장이 유지되는지 확인한다.
+13. 삭제해도 되는 테스트 일기장만 골라 방장 삭제를 취소해 본 뒤 실제 삭제한다. 다른 일기장과 계정은 남아 있어야 한다.
 
 정상 로그인 후에는 일기장 목록으로 이동한다.
 로그아웃 요청이 실패하면 현재 화면에 오류를 표시하고 재시도를 허용한다.

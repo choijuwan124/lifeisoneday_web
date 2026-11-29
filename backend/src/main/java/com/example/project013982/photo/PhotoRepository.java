@@ -57,10 +57,14 @@ public class PhotoRepository {
     }
 
     public List<String> storageKeysForDiary(Long diaryId) {
-        return jdbc.query("SELECT storage_key FROM diary_photos WHERE diary_id = ?", (rs, row) -> rs.getString(1), diaryId);
+        // The caller already holds the diary lock; use a current read after a concurrent replacement.
+        return jdbc.query("SELECT storage_key FROM diary_photos WHERE diary_id = ? FOR UPDATE", (rs, row) -> rs.getString(1), diaryId);
     }
 
     public List<String> storageKeysForGroup(Long groupId) {
+        // Lock every diary, including those without photos, before locking photo metadata.
+        jdbc.query("SELECT id FROM diaries WHERE group_id = ? ORDER BY id FOR UPDATE",
+                (rs, row) -> rs.getLong(1), groupId);
         return jdbc.query("SELECT p.storage_key FROM diary_photos p INNER JOIN diaries d ON d.id = p.diary_id "
                 + "WHERE d.group_id = ? ORDER BY d.id FOR UPDATE", (rs, row) -> rs.getString(1), groupId);
     }

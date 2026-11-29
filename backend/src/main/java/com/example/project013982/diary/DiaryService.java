@@ -1,7 +1,9 @@
 package com.example.project013982.diary;
 
 import com.example.project013982.member.GroupMemberRepository;
+import com.example.project013982.photo.PhotoService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -11,10 +13,12 @@ public class DiaryService {
     private static final int MAX_CONTENT_LENGTH = 10_000;
     private final DiaryRepository diaryRepository;
     private final GroupMemberRepository memberRepository;
+    private final PhotoService photoService;
 
-    public DiaryService(DiaryRepository diaryRepository, GroupMemberRepository memberRepository) {
+    public DiaryService(DiaryRepository diaryRepository, GroupMemberRepository memberRepository, PhotoService photoService) {
         this.diaryRepository = diaryRepository;
         this.memberRepository = memberRepository;
+        this.photoService = photoService;
     }
 
     public DiaryResponse create(Long userId, Long groupId, CreateDiaryRequest request) {
@@ -66,15 +70,18 @@ public class DiaryService {
                 .map(diary -> response(diary, true)).orElseThrow(DiaryNotFoundException::new);
     }
 
+    @Transactional
     public void delete(Long userId, Long groupId, Long diaryId) {
         requireLoggedIn(userId);
         requireValidGroup(groupId);
         requireValidDiary(diaryId);
-        requireMember(groupId, userId);
-        Diary existing = diaryRepository.findByIdAndGroupId(diaryId, groupId)
+        Diary existing = diaryRepository.findByIdAndGroupIdForUpdate(diaryId, groupId)
                 .orElseThrow(DiaryNotFoundException::new);
+        if (!memberRepository.existsForUpdate(groupId, userId)) throw new DiaryNotFoundException();
         if (!existing.authorId().equals(userId)) throw new DiaryForbiddenException();
+        List<String> keys = photoService.storageKeysForDiaryDeletion(diaryId);
         if (diaryRepository.delete(diaryId, groupId, userId) != 1) throw new DiaryNotFoundException();
+        photoService.scheduleDeletionCleanup(keys);
     }
     private DiaryResponse response(Diary diary, boolean canEdit) {
         DiaryResponse base = diaryRepository.findResponseByIdAndGroupId(diary.id(), diary.groupId())
