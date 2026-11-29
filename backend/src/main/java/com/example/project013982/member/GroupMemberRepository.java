@@ -51,6 +51,12 @@ public class GroupMemberRepository {
         return members.stream().findFirst();
     }
 
+    /** Called after locking the diary; a concurrent leave must finish before authorization. */
+    public boolean existsForUpdate(Long groupId, Long userId) {
+        return !jdbcTemplate.query("SELECT id FROM diary_group_members WHERE group_id = ? AND user_id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), groupId, userId).isEmpty();
+    }
+
     public boolean exists(Long groupId, Long userId) {
         Long count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM diary_group_members WHERE group_id = ? AND user_id = ?",
